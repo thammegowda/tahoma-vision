@@ -112,7 +112,20 @@ uint8_t gray(uint8_t red, uint8_t green, uint8_t blue) {
 }
 
 Image convert_image(
-        const pigzpp::png::Image& source, PixelFormat output_format) {
+        pigzpp::png::Image&& source, PixelFormat output_format) {
+    if ((source.channels == 1 && output_format == PixelFormat::Gray8) ||
+        (source.channels == 2 && output_format == PixelFormat::GrayAlpha8) ||
+        (source.channels == 3 && output_format == PixelFormat::RGB8) ||
+        (source.channels == 4 && output_format == PixelFormat::RGBA8)) {
+        const auto stride = packed_row_bytes(source.width, output_format);
+        return Image{
+            .width = static_cast<int64_t>(source.width),
+            .height = static_cast<int64_t>(source.height),
+            .format = output_format,
+            .row_stride = stride,
+            .pixels = std::move(source.pixels),
+        };
+    }
     auto result = make_image(source.width, source.height, output_format);
     const auto target_channels = channel_count(output_format);
     const auto pixels = static_cast<size_t>(source.width) * source.height;
@@ -165,7 +178,7 @@ Image decode_png(
         std::span<const uint8_t> encoded, const DecodeOptions& options) {
     const auto header = preflight_png(encoded, options);
     try {
-        const auto decoded = pigzpp::png::decode(
+        auto decoded = pigzpp::png::decode(
             encoded.data(), encoded.size());
         if (decoded.width != header.width || decoded.height != header.height ||
             decoded.channels > header.channels) {
@@ -173,7 +186,7 @@ Image decode_png(
                 CodecErrorCode::MalformedInput,
                 "PNG dimensions changed while decoding"};
         }
-        return convert_image(decoded, options.output_format);
+        return convert_image(std::move(decoded), options.output_format);
     } catch (const CodecError&) {
         throw;
     } catch (const std::exception& error) {
